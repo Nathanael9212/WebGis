@@ -6,14 +6,19 @@ Judul: Penentuan Lokasi Rumah Pompa Air Pengendali Banjir Menggunakan
 Jalankan aplikasi dari root proyek:
     .venv\\Scripts\\python.exe -m streamlit run app.py
 
-Catatan metodologis:
-- Aplikasi ini hanya memuat hasil olahan terverifikasi dari `data/processed/`
-  dan `outputs/` menggunakan `@st.cache_data` (tidak menjalankan ulang
-  klasterisasi saat interaksi UI agar ringan dan stabil untuk demo sidang).
-- Tidak terdapat fitur buffer 1,5 km maupun snapping ke jalan/saluran.
-- Jarak yang ditampilkan adalah jarak lurus Euclidean (straight-line distance)
-  pada proyeksi UTM Zona 49S (EPSG:32749) terhadap 71 rumah pompa aktif.
-- Sebanyak 12 rumah pompa Pengembangan Baru ditampilkan sebagai layer terpisah.
+Prinsip Desain & Metodologi (Research-Aware UX):
+1. Aplikasi ini berfungsi sebagai alat visualisasi dan eksplorasi spasial hasil
+   klasterisasi titik inventarisasi saluran drainase, BUKAN sistem pengambil
+   keputusan konstruksi final maupun simulasi hidraulis.
+2. Centroid K-Means merepresentasikan Titik Tengah Kelompok data saluran sebagai
+   referensi spasial sebaran, BUKAN rekomendasi pembangunan rumah pompa.
+3. Jarak yang ditampilkan adalah jarak lurus geometris (Euclidean straight-line)
+   pada koordinat proyeksi UTM Zona 49S (EPSG:32749) terhadap 71 rumah pompa aktif,
+   BUKAN jarak penelusuran saluran fisik maupun radius cakupan layanan pompa.
+4. Sebanyak 12 lokasi rumah pompa Pengembangan Baru ditampilkan sebagai layer
+   informasi terpisah (tidak dicampur ke analisis jarak acuan utama).
+5. Data dimuat langsung dari data/processed/ dan outputs/ secara ter-cache
+   (@st.cache_data) agar responsif dan andal saat demo sidang pengujian.
 """
 
 from __future__ import annotations
@@ -39,10 +44,11 @@ SUBCLUSTER_PALETTE = [
     "#E377C2", "#8C564B", "#BCBD22", "#393B79", "#AD494A",
 ]
 
+# Warna peranan titik dalam DBSCAN
 DBSCAN_ROLE_COLORS = {
-    "Core": "#1F77B4",
-    "Border": "#FF9800",
-    "Noise": "#D62728",
+    "Core": "#1F77B4",    # Titik dalam area padat
+    "Border": "#FF9800",  # Titik di tepi kelompok
+    "Noise": "#D62728",   # Titik di luar kelompok
 }
 
 SURABAYA_CENTER = [-7.2756, 112.7120]
@@ -92,16 +98,17 @@ def load_all_artifacts() -> Dict[str, object]:
 
 
 def _star_div_icon(label: str, fill_color: str = "#FFD700") -> folium.DivIcon:
-    """Ikon SVG bintang kuning berbingkai hitam agar centroid kandidat sangat jelas di peta."""
+    """Ikon SVG bintang kuning berbingkai gelap untuk titik tengah kelompok (centroid)."""
     svg = f"""
     <div style="position: relative; width: 32px; height: 32px; transform: translate(-16px, -16px);">
-      <svg viewBox="0 0 32 32" width="30" height="30" style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.45));">
+      <svg viewBox="0 0 32 32" width="30" height="30" style="filter: drop-shadow(0 1px 3px rgba(0,0,0,0.5));">
         <polygon points="16,2 20.1,11.2 30,12.2 22.5,18.8 24.7,28.8 16,23.6 7.3,28.8 9.5,18.8 2,12.2 11.9,11.2"
-                 fill="{fill_color}" stroke="#111111" stroke-width="1.8"/>
+                 fill="{fill_color}" stroke="#1E293B" stroke-width="1.8"/>
       </svg>
       <div style="position:absolute; top:25px; left:50%; transform:translateX(-50%);
-                  background:rgba(255,255,255,0.92); border:1px solid #333; border-radius:3px;
-                  padding:0 3px; font-size:9px; font-weight:700; color:#111; white-space:nowrap;">
+                  background:rgba(255,255,255,0.95); border:1px solid #334155; border-radius:3px;
+                  padding:0 4px; font-size:9.5px; font-weight:700; color:#0F172A; white-space:nowrap;
+                  box-shadow: 0 1px 2px rgba(0,0,0,0.15);">
         {label}
       </div>
     </div>
@@ -110,20 +117,20 @@ def _star_div_icon(label: str, fill_color: str = "#FFD700") -> folium.DivIcon:
 
 
 def _pump_div_icon(is_active: bool) -> folium.DivIcon:
-    """Ikon SVG pembeda tegas: segitiga merah (71 Aktif) vs kotak ungu (12 Pengembangan)."""
+    """Ikon SVG pembeda simbol: segitiga merah (71 Aktif) vs kotak ungu (12 Pengembangan)."""
     if is_active:
         svg = """
         <div style="transform: translate(-9px, -9px);">
-          <svg viewBox="0 0 20 20" width="18" height="18">
-            <polygon points="10,2 18,17 2,17" fill="#D62728" stroke="#FFFFFF" stroke-width="1.6"/>
+          <svg viewBox="0 0 20 20" width="18" height="18" style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));">
+            <polygon points="10,2 18,17 2,17" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.6"/>
           </svg>
         </div>
         """
     else:
         svg = """
         <div style="transform: translate(-8px, -8px);">
-          <svg viewBox="0 0 18 18" width="16" height="16">
-            <rect x="2" y="2" width="14" height="14" rx="2" fill="#8E44AD" stroke="#FFFFFF" stroke-width="1.6"/>
+          <svg viewBox="0 0 18 18" width="16" height="16" style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));">
+            <rect x="2" y="2" width="14" height="14" rx="2" fill="#7C3AED" stroke="#FFFFFF" stroke-width="1.6"/>
           </svg>
         </div>
         """
@@ -138,42 +145,45 @@ def _build_legend_html(
     n_pmp_dev: int,
     n_noise: int,
 ) -> str:
-    """Legenda peta mengambang di pojok kiri bawah kanvas Folium."""
+    """Legenda peta informatif dengan bahasa Indonesia yang jelas di pojok kiri bawah kanvas."""
     saluran_note = ""
     if show_saluran:
-        if color_mode == "Status DBSCAN (Core / Border / Noise)":
+        if color_mode == "Berdasarkan Kepadatan Titik (DBSCAN)":
             saluran_note = (
-                "<div style='margin-top:5px; padding-top:4px; border-top:1px solid #ddd;'>"
-                "<b>Titik Saluran (DBSCAN):</b><br>"
-                "<span style='color:#1F77B4;'>&#9679;</span> Core &nbsp;"
-                "<span style='color:#FF9800;'>&#9679;</span> Border &nbsp;"
-                "<span style='color:#D62728;'>&#9679;</span> Noise"
+                "<div style='margin-top:6px; padding-top:5px; border-top:1px solid #E2E8F0; font-size:11px;'>"
+                "<b>Kepadatan Titik Saluran (DBSCAN):</b><br>"
+                "<span style='color:#1F77B4; font-size:13px;'>&#9679;</span> Area Padat (Core)<br>"
+                "<span style='color:#FF9800; font-size:13px;'>&#9679;</span> Tepi Kelompok (Border)<br>"
+                "<span style='color:#D62728; font-size:13px;'>&#9679;</span> Luar Kelompok (Noise)"
                 "</div>"
             )
         else:
             saluran_note = (
-                "<div style='margin-top:5px; padding-top:4px; border-top:1px solid #ddd;'>"
-                "<b>Titik Saluran (K-Means):</b><br>"
-                "Warna membedakan Subcluster C1–CK per rayon"
+                "<div style='margin-top:6px; padding-top:5px; border-top:1px solid #E2E8F0; font-size:11px;'>"
+                "<b>Subkelompok Saluran (K-Means):</b><br>"
+                "Warna membedakan Subkelompok C1–CK per rayon"
                 "</div>"
             )
 
     return f"""
     <div style="
         position: fixed;
-        bottom: 18px; left: 18px; z-index: 9999;
-        background: rgba(255, 255, 255, 0.94);
-        border: 1px solid #888; border-radius: 6px;
-        padding: 9px 12px; font-size: 11.5px; line-height: 1.45;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.2); max-width: 270px;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-      <div style="font-weight:700; margin-bottom:4px; color:#111;">Legenda Peta WebGIS</div>
-      <div><span style="color:#E6B800; font-size:14px;">&#9733;</span> Centroid Kandidat Awal K-Means ({n_cen})</div>
-      <div><span style="color:#D62728; font-size:13px;">&#9650;</span> Rumah Pompa Operasional Aktif ({n_pmp_akt})</div>
-      <div><span style="color:#8E44AD; font-size:12px;">&#9632;</span> Pengembangan Baru — Layer Terpisah ({n_pmp_dev})</div>
-      <div><span style="color:#D62728;">&#9675;</span> Titik Noise DBSCAN ({n_noise})</div>
-      <div><span style="color:#1F77B4; font-weight:700;">&#8213;</span> Garis Jarak Lurus (Sama Rayon)</div>
-      <div><span style="color:#D95F02; font-weight:700;">- - -</span> Garis Jarak Lurus (Lintas Rayon)</div>
+        bottom: 22px; left: 20px; z-index: 9999;
+        background: rgba(255, 255, 255, 0.95);
+        border: 1px solid #CBD5E1; border-radius: 8px;
+        padding: 10px 14px; font-size: 11.5px; line-height: 1.5;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12); max-width: 285px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #0F172A;">
+      <div style="font-weight:700; font-size:12px; margin-bottom:5px; color:#0F172A; border-bottom:1px solid #E2E8F0; padding-bottom:3px;">
+        Legenda Peta WebGIS
+      </div>
+      <div><span style="color:#D97706; font-size:14px;">&#9733;</span> Titik Tengah Kelompok / Centroid ({n_cen})</div>
+      <div><span style="color:#DC2626; font-size:13px;">&#9650;</span> Rumah Pompa Operasional Aktif ({n_pmp_akt})</div>
+      <div><span style="color:#7C3AED; font-size:12px;">&#9632;</span> Lokasi Pengembangan Baru ({n_pmp_dev})</div>
+      <div><span style="color:#DC2626;">&#9675;</span> Titik di Luar Kelompok / Noise ({n_noise})</div>
+      <div><span style="color:#1F77B4; font-weight:700;">&#8213;</span> Jarak Lurus Geometris (Sama Rayon)</div>
+      <div><span style="color:#D95F02; font-weight:700;">- - -</span> Jarak Lurus Geometris (Lintas Rayon)</div>
       {saluran_note}
     </div>
     """
@@ -192,7 +202,7 @@ def build_webgis_map(
     show_pompa_aktif: bool,
     show_pompa_kembang: bool,
 ) -> folium.Map:
-    """Membangun objek peta interaktif Folium dengan prefer_canvas=True agar ringan."""
+    """Membangun objek peta interaktif Folium dengan prefer_canvas=True agar rendering ringan."""
     gdf_rayon: gpd.GeoDataFrame = data["rayon"]
     gdf_centroid: gpd.GeoDataFrame = data["centroid"]
     gdf_links: gpd.GeoDataFrame = data["links"]
@@ -203,13 +213,13 @@ def build_webgis_map(
 
     is_all = (selected_rayon == "Semua 7 Rayon")
 
-    # Filter data sesuai pilihan wilayah
+    # Filter data spasial sesuai pilihan wilayah
     cen_view = gdf_centroid if is_all else gdf_centroid[gdf_centroid["nama_rayon"] == selected_rayon]
     lnk_view = gdf_links if is_all else gdf_links[gdf_links["nama_rayon"] == selected_rayon]
     noise_view = gdf_noise if is_all else gdf_noise[gdf_noise["nama_rayon"] == selected_rayon]
     sal_view = df_saluran if is_all else df_saluran[df_saluran["nama_rayon"] == selected_rayon]
 
-    # Untuk rumah pompa aktif: pada mode 1 rayon, tetap tampilkan pompa lintas rayon yang menjadi target terdekat!
+    # Untuk rumah pompa aktif: pada mode 1 rayon, sertakan juga pompa lintas rayon yang menjadi acuan terdekat
     if is_all:
         pmp_akt_view = gdf_pompa_aktif
         pmp_dev_view = gdf_pompa_kembang
@@ -224,6 +234,7 @@ def build_webgis_map(
         ]
         pmp_dev_view = gdf_pompa_kembang[gdf_pompa_kembang["rayon_pematusan"] == selected_rayon]
 
+    # Inisialisasi peta Folium
     if basemap == "Esri Light Gray (Bersih)":
         m = folium.Map(
             location=SURABAYA_CENTER,
@@ -242,7 +253,7 @@ def build_webgis_map(
             control_scale=True,
         )
 
-    # 1. Layer Batas Rayon Pematusan (Jika memilih 1 rayon: sembunyikan 6 rayon lainnya total)
+    # 1. Layer Batas Rayon Pematusan (Bila 1 rayon dipilih, hanya rayon tersebut yang ditampilkan)
     if show_rayon:
         rayon_display = gdf_rayon if is_all else gdf_rayon[gdf_rayon["nama_rayon"] == selected_rayon]
         fg_rayon = folium.FeatureGroup(name="Batas 7 Rayon Pematusan" if is_all else f"Batas {selected_rayon}")
@@ -254,10 +265,10 @@ def build_webgis_map(
 
             tooltip_html = (
                 f"<b>{row['id_rayon']} — {rname}</b><br>"
-                f"Luas: {row['luas_km2']:.2f} km² | Titik Bersih: {int(row['jumlah_titik']):,}<br>"
-                f"DBSCAN ε: {row['eps_digunakan_m']:.2f} m | Noise: {int(row['jumlah_noise'])} ({row['persen_noise']:.2f}%)<br>"
-                f"K-Means K: {int(row['k_terpilih'])} | SC: {row['silhouette_score']:.4f} | DBI: {row['davies_bouldin_index']:.4f}<br>"
-                f"Pompa Aktif di Rayon: {int(row['jumlah_pompa_aktif_di_rayon'])} | Rerata Jarak: {row['jarak_rerata_m']:,.1f} m"
+                f"Luas Wilayah: {row['luas_km2']:.2f} km² | Titik Saluran: {int(row['jumlah_titik']):,} titik<br>"
+                f"Ambang Jarak DBSCAN ε: {row['eps_digunakan_m']:.2f} m | Di Luar Kelompok: {int(row['jumlah_noise'])} titik ({row['persen_noise']:.2f}%)<br>"
+                f"K-Means: {int(row['k_terpilih'])} Subkelompok | SC: {row['silhouette_score']:.4f} | DBI: {row['davies_bouldin_index']:.4f}<br>"
+                f"Pompa Aktif di Rayon: {int(row['jumlah_pompa_aktif_di_rayon'])} stasiun | Rerata Jarak Lurus: {row['jarak_rerata_m']:,.1f} m"
             )
             folium.GeoJson(
                 data=row.geometry.__geo_interface__,
@@ -271,18 +282,18 @@ def build_webgis_map(
             ).add_to(fg_rayon)
         fg_rayon.add_to(m)
 
-    # 2. Layer Titik Saluran Drainase (Canvas CircleMarker)
+    # 2. Layer Titik Saluran Drainase (Canvas CircleMarker ringan)
     if show_saluran and len(sal_view) > 0:
         fg_sal = folium.FeatureGroup(name=f"Titik Saluran ({len(sal_view):,} titik)")
-        use_dbscan_mode = (saluran_color_mode == "Status DBSCAN (Core / Border / Noise)")
+        use_dbscan_mode = (saluran_color_mode == "Berdasarkan Kepadatan Titik (DBSCAN)")
 
         for row in sal_view.itertuples(index=False):
             if use_dbscan_mode:
-                col = DBSCAN_ROLE_COLORS.get(row.dbscan_role, "#666666")
+                col = DBSCAN_ROLE_COLORS.get(row.dbscan_role, "#64748B")
                 rad = 2.6 if row.dbscan_role == "Core" else 3.8
             else:
                 if int(row.kmeans_cluster) == -1:
-                    col = "#D62728"
+                    col = "#DC2626"
                     rad = 3.2
                 else:
                     col = SUBCLUSTER_PALETTE[(int(row.kmeans_cluster) - 1) % len(SUBCLUSTER_PALETTE)]
@@ -299,30 +310,34 @@ def build_webgis_map(
             ).add_to(fg_sal)
         fg_sal.add_to(m)
 
-    # 3. Layer Titik Noise DBSCAN (164 titik)
+    # 3. Layer Titik di Luar Kelompok / Noise DBSCAN
     if show_noise and len(noise_view) > 0:
-        fg_noise = folium.FeatureGroup(name=f"Titik Noise DBSCAN ({len(noise_view)} titik)")
+        fg_noise = folium.FeatureGroup(name=f"Titik di Luar Kelompok / Noise ({len(noise_view)} titik)")
         for _, row in noise_view.iterrows():
             pop_n = (
-                f"<b>Titik Noise DBSCAN</b><br>"
-                f"ID: {row['id_titik']} ({row['kode_hierarki']})<br>"
-                f"Saluran: {row['nama_saluran']}<br>"
-                f"Rayon: {row['nama_rayon']}<br>"
-                f"k-distance (k=4): {row['k_distance_m']:.1f} m (ε rayon: {row['dbscan_eps_m']:.1f} m)"
+                f"<div style='font-family:-apple-system,BlinkMacSystemFont,sans-serif; font-size:12px; line-height:1.45;'>"
+                f"  <b style='color:#B91C1C;'>Titik di Luar Kelompok (Noise DBSCAN)</b><br>"
+                f"  <b>ID Titik:</b> {row['id_titik']} ({row['kode_hierarki']})<br>"
+                f"  <b>Nama Saluran:</b> {row['nama_saluran']}<br>"
+                f"  <b>Rayon:</b> {row['nama_rayon']}<br>"
+                f"  <b>Jarak ke Tetangga ke-4:</b> {row['k_distance_m']:.1f} m (Ambang batas ε rayon: {row['dbscan_eps_m']:.1f} m)<br>"
+                f"  <i style='color:#64748B; font-size:11px;'>Titik ini berada di luar area padat saluran berdasarkan parameter kepadatan spasial DBSCAN.</i>"
+                f"</div>"
             )
             folium.CircleMarker(
                 location=[float(row["latitude"]), float(row["longitude"])],
                 radius=4.5,
-                color="#7F0000",
+                color="#7F1D1D",
                 fill=True,
-                fill_color="#FF3B30",
+                fill_color="#EF4444",
                 fill_opacity=0.9,
                 weight=1.0,
-                popup=folium.Popup(pop_n, max_width=280),
+                popup=folium.Popup(pop_n, max_width=290),
+                tooltip=f"Noise DBSCAN: {row['id_titik']} ({row['nama_saluran']}) | Lat: {row['latitude']:.5f}, Lng: {row['longitude']:.5f}",
             ).add_to(fg_noise)
         fg_noise.add_to(m)
 
-    # 4. Layer Garis Jarak Lurus Euclidean ke Rumah Pompa Aktif Terdekat
+    # 4. Layer Garis Jarak Lurus Geometris ke Rumah Pompa Aktif Terdekat
     if show_links and len(lnk_view) > 0:
         fg_links = folium.FeatureGroup(name="Garis Jarak Lurus ke Pompa Aktif Terdekat")
         for _, row in lnk_view.iterrows():
@@ -330,7 +345,8 @@ def build_webgis_map(
             is_cross = (row["status_lintas_rayon"] == "Lintas Rayon")
             tip = (
                 f"<b>{row['centroid_id']} → {row['nama_pompa_aktif_terdekat']}</b><br>"
-                f"Jarak Lurus Euclidean: <b>{row['jarak_m']:,.2f} m</b> ({row['status_lintas_rayon']})"
+                f"Jarak Lurus Geometris (Euclidean): <b>{row['jarak_m']:,.2f} m</b> ({row['status_lintas_rayon']})<br>"
+                f"<span style='color:#64748B; font-size:11px;'>*Jarak garis lurus antar-titik, bukan jarak aliran drainase.</span>"
             )
             folium.PolyLine(
                 locations=coords_latlon,
@@ -347,23 +363,25 @@ def build_webgis_map(
         fg_akt = folium.FeatureGroup(name="Rumah Pompa Operasional Aktif (71)")
         for _, row in pmp_akt_view.iterrows():
             dup_note = (
-                "<br><span style='color:#B00020;'><i>Catatan data sumber: koordinat identik dengan pasangan PMP-013/PMP-014.</i></span>"
+                "<br><span style='color:#B91C1C;'><i>Catatan data sumber: koordinat identik dengan pasangan PMP-013/PMP-014.</i></span>"
                 if bool(row.get("is_duplicate_coord", False))
                 else ""
             )
             pop_p = (
-                f"<b>{row['nama_stasiun_pompa']}</b> ({row['id_pompa']})<br>"
-                f"Status: <b style='color:#C62828;'>Operasional Aktif (Acuan Utama)</b><br>"
-                f"Rayon: {row['rayon_pematusan']}<br>"
-                f"WGS84: {row['latitude']:.6f}, {row['longitude']:.6f}<br>"
-                f"UTM 49S: E {row['easting']:,.2f} m, N {row['northing']:,.2f} m"
-                f"{dup_note}"
+                f"<div style='font-family:-apple-system,BlinkMacSystemFont,sans-serif; font-size:12px; line-height:1.45;'>"
+                f"  <b>{row['nama_stasiun_pompa']}</b> ({row['id_pompa']})<br>"
+                f"  <b>Status:</b> <span style='color:#DC2626; font-weight:700;'>Operasional Aktif (Acuan Utama)</span><br>"
+                f"  <b>Rayon:</b> {row['rayon_pematusan']}<br>"
+                f"  <b>Koordinat WGS84:</b> {row['latitude']:.6f}, {row['longitude']:.6f}<br>"
+                f"  <b>Koordinat UTM 49S:</b> E {row['easting']:,.2f} m, N {row['northing']:,.2f} m"
+                f"  {dup_note}"
+                f"</div>"
             )
             folium.Marker(
                 location=[float(row["latitude"]), float(row["longitude"])],
                 icon=_pump_div_icon(is_active=True),
-                tooltip=f"Pompa Aktif: {row['nama_stasiun_pompa']} ({row['id_pompa']}) | Lat: {row['latitude']:.5f}, Lng: {row['longitude']:.5f}",
-                popup=folium.Popup(pop_p, max_width=310),
+                tooltip=f"Pompa Aktif: {row['nama_stasiun_pompa']} ({row['id_pompa']}) | WGS84: {row['latitude']:.5f}, {row['longitude']:.5f}",
+                popup=folium.Popup(pop_p, max_width=320),
             ).add_to(fg_akt)
         fg_akt.add_to(m)
 
@@ -372,46 +390,56 @@ def build_webgis_map(
         fg_dev = folium.FeatureGroup(name="Rumah Pompa Pengembangan Baru — Layer Terpisah (12)")
         for _, row in pmp_dev_view.iterrows():
             pop_d = (
-                f"<b>{row['nama_stasiun_pompa']}</b> ({row['id_pompa']})<br>"
-                f"Status: <b style='color:#6A1B9A;'>Pengembangan Baru (Layer Pendukung Terpisah)</b><br>"
-                f"Rayon: {row['rayon_pematusan']}<br>"
-                f"WGS84: {row['latitude']:.6f}, {row['longitude']:.6f}<br>"
-                f"UTM 49S: E {row['easting']:,.2f} m, N {row['northing']:,.2f} m<br>"
-                f"<i>Tidak dicampur ke perhitungan jarak utama 71 rumah pompa aktif.</i>"
+                f"<div style='font-family:-apple-system,BlinkMacSystemFont,sans-serif; font-size:12px; line-height:1.45;'>"
+                f"  <b>{row['nama_stasiun_pompa']}</b> ({row['id_pompa']})<br>"
+                f"  <b>Status:</b> <span style='color:#7C3AED; font-weight:700;'>Pengembangan Baru (Layer Terpisah)</span><br>"
+                f"  <b>Rayon:</b> {row['rayon_pematusan']}<br>"
+                f"  <b>Koordinat WGS84:</b> {row['latitude']:.6f}, {row['longitude']:.6f}<br>"
+                f"  <b>Koordinat UTM 49S:</b> E {row['easting']:,.2f} m, N {row['northing']:,.2f} m<br>"
+                f"  <i style='color:#64748B; font-size:11px;'>Catatan: Tidak dicampur ke perhitungan jarak acuan utama ke 71 pompa aktif.</i>"
+                f"</div>"
             )
             folium.Marker(
                 location=[float(row["latitude"]), float(row["longitude"])],
                 icon=_pump_div_icon(is_active=False),
-                tooltip=f"Pengembangan Baru: {row['nama_stasiun_pompa']} ({row['id_pompa']}) | Lat: {row['latitude']:.5f}, Lng: {row['longitude']:.5f}",
-                popup=folium.Popup(pop_d, max_width=320),
+                tooltip=f"Pengembangan Baru: {row['nama_stasiun_pompa']} ({row['id_pompa']}) | WGS84: {row['latitude']:.5f}, {row['longitude']:.5f}",
+                popup=folium.Popup(pop_d, max_width=330),
             ).add_to(fg_dev)
         fg_dev.add_to(m)
 
-    # 7. Layer Centroid Kandidat Awal K-Means++ (Popup Detail Lengkap)
+    # 7. Layer Titik Tengah Kelompok / Centroid (Popup Komprehensif dengan Disclaimer)
     if show_centroid and len(cen_view) > 0:
-        fg_cen = folium.FeatureGroup(name=f"Centroid Kandidat Awal K-Means ({len(cen_view)})")
+        fg_cen = folium.FeatureGroup(name=f"Titik Tengah Kelompok / Centroid ({len(cen_view)})")
         for _, row in cen_view.iterrows():
             short_lbl = str(row["centroid_id"]).replace("RYN-0", "R")
             mikro_note = (
-                f"<br><span style='color:#B45309;'><i>Catatan kritis: subcluster mikro ({int(row['jumlah_titik'])} titik terpisah jauh).</i></span>"
+                f"<div style='margin-top:6px; padding:4px 6px; background:#FEF3C7; border-left:3px solid #D97706; font-size:11px; color:#92400E;'>"
+                f"  <b>Catatan Temuan Kritis:</b> Subkelompok mikro ({int(row['jumlah_titik'])} titik saluran terpencil di ujung wilayah)."
+                f"</div>"
                 if int(row["jumlah_titik"]) <= 10
                 else ""
             )
             popup_html = f"""
-            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; line-height: 1.45;">
-              <div style="font-size:13.5px; font-weight:700; color:#1A365D; border-bottom:1px solid #ccc; padding-bottom:4px; margin-bottom:6px;">
-                Centroid Kandidat Awal: {row['centroid_id']}
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; line-height: 1.45; color:#0F172A;">
+              <div style="font-size:13.5px; font-weight:700; color:#1E3A8A; border-bottom:1px solid #CBD5E1; padding-bottom:4px; margin-bottom:4px;">
+                Titik Tengah Kelompok: {row['centroid_id']}
+              </div>
+              <div style="font-size:11px; color:#64748B; margin-bottom:6px;">
+                <i>Referensi spasial sebaran titik saluran drainase (K-Means)</i>
               </div>
               <table style="border-collapse:collapse; width:100%;">
-                <tr><td style="padding:2px 6px 2px 0;"><b>Rayon</b></td><td>: {row['nama_rayon']} (Subcluster C{int(row['kmeans_cluster'])})</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>Anggota</b></td><td>: <b>{int(row['jumlah_titik']):,} titik</b> ({row['persen_non_noise_rayon']:.2f}% non-noise rayon)</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>Hierarki</b></td><td>: SP={int(row['n_sp'])}, SS={int(row['n_ss'])}, ST={int(row['n_st'])}, SL={int(row['n_sl'])}</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>WGS84 (Lat, Lng)</b></td><td>: {row['latitude']:.6f}, {row['longitude']:.6f}</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>UTM 49S (E, N)</b></td><td>: {row['easting']:,.2f} m, {row['northing']:,.2f} m</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Wilayah Rayon</b></td><td>: {row['nama_rayon']} (Subkelompok C{int(row['kmeans_cluster'])})</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Titik Anggota</b></td><td>: <b>{int(row['jumlah_titik']):,} titik saluran</b> ({row['persen_non_noise_rayon']:.2f}% titik padat rayon)</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Komposisi Saluran</b></td><td>: SP={int(row['n_sp'])}, SS={int(row['n_ss'])}, ST={int(row['n_st'])}, SL={int(row['n_sl'])}</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Koordinat WGS84</b></td><td>: {row['latitude']:.6f}, {row['longitude']:.6f}</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Koordinat UTM 49S</b></td><td>: E {row['easting']:,.2f} m, N {row['northing']:,.2f} m</td></tr>
                 <tr><td style="padding:2px 6px 2px 0;"><b>Pompa Aktif Terdekat</b></td><td>: <b>{row['nama_pompa_aktif_terdekat']}</b> ({row['id_pompa_aktif_terdekat']} — {row['rayon_pompa_aktif_terdekat']})</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>Jarak Lurus Euclidean</b></td><td>: <b style="color:#C62828;">{row['jarak_pompa_aktif_terdekat_m']:,.2f} m</b> ({row['jarak_pompa_aktif_terdekat_km']:.3f} km)</td></tr>
-                <tr><td style="padding:2px 6px 2px 0;"><b>Relasi Wilayah</b></td><td>: {row['status_lintas_rayon']} (Peringkat terjauh #{int(row['peringkat_jarak_terjauh'])}/31)</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Jarak Lurus Euclidean</b></td><td>: <b style="color:#DC2626;">{row['jarak_pompa_aktif_terdekat_m']:,.2f} m</b> ({row['jarak_pompa_aktif_terdekat_km']:.3f} km)</td></tr>
+                <tr><td style="padding:2px 6px 2px 0;"><b>Relasi Wilayah</b></td><td>: {row['status_lintas_rayon']} (Peringkat #{int(row['peringkat_jarak_terjauh'])} dari 31)</td></tr>
               </table>
+              <div style="margin-top:7px; padding-top:5px; border-top:1px dashed #CBD5E1; font-size:10.5px; color:#64748B; line-height:1.35;">
+                *Titik tengah ini berfungsi sebagai referensi geometris sebaran saluran dan <b>bukan</b> rekomendasi final lokasi konstruksi rumah pompa.
+              </div>
               {mikro_note}
             </div>
             """
@@ -419,16 +447,16 @@ def build_webgis_map(
                 location=[float(row["latitude"]), float(row["longitude"])],
                 icon=_star_div_icon(label=short_lbl, fill_color="#FFD700"),
                 tooltip=(
-                    f"Kandidat Centroid {row['centroid_id']} ({row['nama_rayon']}) | "
-                    f"Lat: {row['latitude']:.5f}, Lng: {row['longitude']:.5f} | "
-                    f"Anggota: {int(row['jumlah_titik']):,} ttk | "
+                    f"Centroid {row['centroid_id']} ({row['nama_rayon']}) | "
+                    f"WGS84: {row['latitude']:.5f}, {row['longitude']:.5f} | "
+                    f"Anggota: {int(row['jumlah_titik']):,} titik | "
                     f"Pompa Terdekat: {row['nama_pompa_aktif_terdekat']} ({row['jarak_pompa_aktif_terdekat_m']:,.0f} m)"
                 ),
-                popup=folium.Popup(popup_html, max_width=360),
+                popup=folium.Popup(popup_html, max_width=370),
             ).add_to(fg_cen)
         fg_cen.add_to(m)
 
-    # Auto-zoom rapat ke rayon terpilih atau Surabaya makro
+    # Auto-zoom rapat ke poligon wilayah terpilih (Isolated Zoom)
     target_bounds_gdf = gdf_rayon if is_all else gdf_rayon[gdf_rayon["nama_rayon"] == selected_rayon]
     minx, miny, maxx, maxy = target_bounds_gdf.total_bounds
     pad = (16, 16) if is_all else (8, 8)
@@ -463,7 +491,7 @@ def render_cached_map_html(
     show_pompa_aktif: bool,
     show_pompa_kembang: bool,
 ) -> str:
-    """Menghasilkan dan meng-cache HTML peta Folium berdasarkan konfigurasi kontrol sidebar."""
+    """Menghasilkan dan meng-cache dokumen HTML peta Folium."""
     data = load_all_artifacts()
     fmap = build_webgis_map(
         data=data,
@@ -483,7 +511,7 @@ def render_cached_map_html(
 
 def main() -> None:
     st.set_page_config(
-        page_title="WebGIS Kandidat Lokasi Rumah Pompa Surabaya",
+        page_title="WebGIS Analisis Persebaran Titik Saluran Drainase Kota Surabaya",
         page_icon="🗺️",
         layout="wide",
         initial_sidebar_state="expanded",
@@ -492,6 +520,10 @@ def main() -> None:
     data = load_all_artifacts()
     gdf_rayon: gpd.GeoDataFrame = data["rayon"]
     gdf_centroid: gpd.GeoDataFrame = data["centroid"]
+    gdf_pompa_aktif: gpd.GeoDataFrame = data["pompa_aktif"]
+    gdf_pompa_kembang: gpd.GeoDataFrame = data["pompa_kembang"]
+    gdf_noise: gpd.GeoDataFrame = data["noise"]
+    df_saluran: pd.DataFrame = data["saluran"]
     df_dbscan_sum: pd.DataFrame = data["dbscan_sum"]
     df_kmeans_sum: pd.DataFrame = data["kmeans_sum"]
     df_eval_rayon: pd.DataFrame = data["eval_rayon"]
@@ -499,33 +531,60 @@ def main() -> None:
     df_jarak_sum: pd.DataFrame = data["jarak_sum"]
     df_dev_ctx: pd.DataFrame = data["dev_ctx"]
 
-    # --- HEADER ---
-    st.title("Prototipe WebGIS — Kandidat Awal Lokasi Rumah Pompa Kota Surabaya")
+    # --- SECTION 1: HEADER & INTRODUKSI PENELITIAN ---
+    st.title("WebGIS Analisis Persebaran Titik Saluran Drainase Kota Surabaya")
     st.caption(
-        "Klasterisasi Spasial Dua Tahap **DBSCAN (MinPts=4, ε Adaptif Kneedle)** dan **K-Means++ (Elbow Method)** "
-        "pada 21.272 Titik Inventarisasi Saluran Drainase di 7 Rayon Pematusan (Proyeksi UTM Zona 49S / EPSG:32749)."
+        "Visualisasi hasil analisis klasterisasi spasial dua tahap **DBSCAN (MinPts=4, ε Adaptif Kneedle)** dan "
+        "**K-Means++ (Elbow Method)** untuk memahami pola persebaran titik inventarisasi saluran drainase berdasarkan "
+        "7 Rayon Pematusan Kota Surabaya (Sistem Koordinat Proyeksi UTM Zona 49S / `EPSG:32749`)."
     )
 
-    # --- SIDEBAR PANEL KONTROL ---
+    # --- SECTION 2: RINGKASAN DATASET & CAKUPAN SPASIAL (DINAMIS DARI DATA) ---
+    st.markdown(
+        f"""
+        <div style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 7px 12px; margin-bottom: 12px; font-size: 12.5px; color: #334155; line-height: 1.5;">
+          <b>Cakupan Data Analisis:</b>
+          &nbsp;📍 <b>{len(gdf_rayon)} Rayon Pematusan</b> &nbsp;|&nbsp;
+          💧 <b>{len(df_saluran):,} Titik Saluran Bersih</b> &nbsp;|&nbsp;
+          🔍 <b>{len(gdf_noise)} Titik di Luar Kelompok (Noise DBSCAN / {len(gdf_noise)/len(df_saluran)*100:.2f}%)</b> &nbsp;|&nbsp;
+          ⭐ <b>{len(gdf_centroid)} Titik Tengah Kelompok (Centroid K-Means)</b> &nbsp;|&nbsp;
+          🔺 <b>{len(gdf_pompa_aktif)} Rumah Pompa Operasional Aktif</b>
+          <span style="color:#64748B;">(+ {len(gdf_pompa_kembang)} Pengembangan Baru terpisah)</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # --- SECTION 3 & SIDEBAR: PANEL KONTROL & PENGATURAN LAYER ---
     with st.sidebar:
         st.header("Panel Kontrol Peta")
 
         rayon_options = ["Semua 7 Rayon"] + gdf_rayon["nama_rayon"].tolist()
-        selected_rayon = st.selectbox("Pilih Wilayah Rayon Pematusan", rayon_options, index=0)
+        selected_rayon = st.selectbox(
+            "Pilih Wilayah Rayon Pematusan",
+            rayon_options,
+            index=0,
+            help="Pilih 1 rayon spesifik untuk mengisolasi tampilan wilayah (isolated zoom) atau 'Semua 7 Rayon' untuk tinjauan makro.",
+        )
         is_all = (selected_rayon == "Semua 7 Rayon")
 
         basemap = st.selectbox(
             "Peta Dasar (Basemap)",
             ["OpenStreetMap", "Esri Light Gray (Bersih)"],
             index=0,
+            help="Pilih latar belakang peta kartografi.",
         )
 
         st.markdown("---")
         st.subheader("Pengaturan Layer Peta")
 
-        show_rayon = st.checkbox("Batas 7 Rayon Pematusan", value=True)
+        show_rayon = st.checkbox(
+            "Batas Rayon Pematusan",
+            value=True,
+            help="Menampilkan batas poligon wilayah rayon pematusan Kota Surabaya.",
+        )
 
-        # Smart default: mode 'Semua 7 Rayon' default FALSE (tampilan makro bersih), mode 1 rayon default TRUE
+        # Smart default: mode 'Semua 7 Rayon' default FALSE (makro bersih), mode 1 rayon default TRUE
         if "last_selected_rayon" not in st.session_state:
             st.session_state["last_selected_rayon"] = selected_rayon
             st.session_state["show_saluran"] = not is_all
@@ -536,41 +595,64 @@ def main() -> None:
         show_saluran = st.checkbox(
             "Titik Saluran Drainase (21.272 titik)",
             key="show_saluran",
-            help="Pada mode 'Semua 7 Rayon', layer ini non-aktif default agar peta makro bersih. "
+            help="Layer titik saluran otomatis dinonaktifkan pada mode makro 'Semua 7 Rayon' agar tampilan bersih dan ringan. "
                  "Otomatis aktif saat memilih 1 rayon spesifik, atau dapat dicentang manual.",
         )
         saluran_color_mode = st.radio(
             "Pewarnaan Titik Saluran",
-            ["Subcluster K-Means", "Status DBSCAN (Core / Border / Noise)"],
+            ["Berdasarkan Subkelompok Saluran (K-Means)", "Berdasarkan Kepadatan Titik (DBSCAN)"],
             index=0,
             disabled=not show_saluran,
+            help="Pilih apakah warna titik membedakan subkelompok K-Means (C1–CK) atau klasifikasi kepadatan spasial DBSCAN (Core/Border/Noise).",
         )
 
-        show_noise = st.checkbox("Titik Noise DBSCAN (164 titik)", value=True)
-        show_centroid = st.checkbox("Centroid Kandidat Awal K-Means (31)", value=True)
+        show_noise = st.checkbox(
+            "Titik di Luar Kelompok / Noise DBSCAN (164 titik)",
+            value=True,
+            help="Titik inventarisasi saluran yang terisolasi atau di luar kepadatan spasial kelompok berdasarkan parameter DBSCAN (MinPts=4, ε adaptif).",
+        )
+        show_centroid = st.checkbox(
+            "Titik Tengah Kelompok / Centroid (31 titik)",
+            value=True,
+            help="Titik koordinat rata-rata (centroid) dari subkelompok saluran hasil K-Means++ sebagai referensi spasial sebaran.",
+        )
         show_links = st.checkbox(
-            "Garis Jarak Lurus ke Pompa Aktif Terdekat",
+            "Garis Jarak Lurus Geometris ke Pompa Aktif",
             value=True,
             disabled=not show_centroid,
+            help="Garis penghubung lurus Euclidean (meter) dari titik tengah kelompok ke stasiun rumah pompa operasional aktif terdekat.",
         )
 
         st.markdown("---")
         st.subheader("Layer Rumah Pompa")
-        show_pompa_aktif = st.checkbox("71 Rumah Pompa Operasional Aktif (Acuan Utama)", value=True)
+        show_pompa_aktif = st.checkbox(
+            "71 Rumah Pompa Operasional Aktif (Acuan Utama)",
+            value=True,
+            help="Stasiun rumah pompa air yang saat ini berstatus operasional aktif dan menjadi acuan utama analisis jarak.",
+        )
         show_pompa_kembang = st.checkbox(
             "12 Pengembangan Baru (Layer Pendukung Terpisah)",
             value=True,
-            help="Ditampilkan terpisah sebagai informasi konteks pendukung, tidak dicampur ke analisis jarak utama.",
+            help="Lokasi rencana/pengembangan baru rumah pompa yang ditampilkan sebagai informasi konteks tambahan terpisah.",
         )
 
         st.markdown("---")
+        with st.expander("📌 Ringkasan Data Penelitian", expanded=False):
+            st.write(f"**Wilayah Analisis:** {len(gdf_rayon)} Rayon Pematusan")
+            st.write(f"**Total Titik Saluran:** {len(df_saluran):,} titik")
+            st.write(f"**Titik Area Padat (Non-Noise):** {len(df_saluran) - len(gdf_noise):,} titik")
+            st.write(f"**Titik di Luar Kelompok (Noise):** {len(gdf_noise)} titik ({len(gdf_noise)/len(df_saluran)*100:.2f}%)")
+            st.write(f"**Titik Tengah Kelompok:** {len(gdf_centroid)} centroid")
+            st.write(f"**Rumah Pompa Aktif:** {len(gdf_pompa_aktif)} stasiun")
+            st.write(f"**Rumah Pompa Pengembangan:** {len(gdf_pompa_kembang)} stasiun")
+
         st.info(
-            "**Catatan Metodologi:**\n"
-            "- Jarak dihitung sebagai **jarak lurus Euclidean** (*straight-line*) dalam meter pada `EPSG:32749`.\n"
-            "- Tanpa fitur *buffer* 1,5 km maupun *snapping* ke jaringan jalan/saluran."
+            "**Catatan Metodologis:**\n\n"
+            "- Titik tengah (centroid) merupakan **referensi spasial** sebaran saluran, bukan rekomendasi konstruksi fisik.\n"
+            "- Jarak dihitung sebagai **jarak lurus Euclidean** dalam meter pada `EPSG:32749`, bukan jarak aliran hidraulis atau cakupan pompa."
         )
 
-    # --- KANVAS PETA INTERAKTIF FOLIUM (LANGSUNG DI BAWAH HEADER) ---
+    # --- SECTION 4 & 5: KANVAS PETA INTERAKTIF FOLIUM (LANGSUNG DI BAWAH HEADER) ---
     map_html = render_cached_map_html(
         selected_rayon=selected_rayon,
         basemap=basemap,
@@ -585,34 +667,34 @@ def main() -> None:
     )
     st.iframe(map_html, height=680, width="stretch")
 
-    # --- TATA LETAK BAWAH PERSIS WIREFRAME (2 KOLOM: EVALUASI & TABEL CENTROID) ---
+    # --- SECTION 6, 7 & 8: TATA LETAK BAWAH PERSIS WIREFRAME BAB III (2 KOLOM) ---
     st.markdown("---")
 
     if is_all:
         ev_row = df_eval_rayon[df_eval_rayon["id_rayon"] == "MEAN"].iloc[0]
-        sc_label = "Silhouette Coefficient (SC)"
-        dbi_label = "Davies-Bouldin Index (DBI)"
+        sc_label = "Kualitas Pemisahan (Silhouette)"
+        dbi_label = "Kekompakan & Pemisahan (DBI)"
         sc_delta = f"Rata-rata 7 Rayon ({ev_row['kategori_silhouette']})"
         dbi_delta = "Rata-rata 7 Rayon (Unweighted)"
     else:
         ev_row = df_eval_rayon[df_eval_rayon["nama_rayon"] == selected_rayon].iloc[0]
         r_short = selected_rayon.replace("Rayon ", "")
-        sc_label = f"Silhouette Coefficient ({r_short})"
-        dbi_label = f"Davies-Bouldin Index ({r_short})"
-        sc_delta = f"Subcluster K={int(ev_row['k_terpilih'])} ({ev_row['kategori_silhouette']})"
-        dbi_delta = f"Subcluster K={int(ev_row['k_terpilih'])}"
+        sc_label = f"Kualitas Pemisahan — {r_short}"
+        dbi_label = f"Kekompakan & Pemisahan — {r_short}"
+        sc_delta = f"K-Means K={int(ev_row['k_terpilih'])} ({ev_row['kategori_silhouette']})"
+        dbi_delta = f"K-Means K={int(ev_row['k_terpilih'])}"
 
-    col_eval, col_table = st.columns([0.28, 0.72], gap="large")
+    col_eval, col_table = st.columns([0.30, 0.70], gap="large")
 
     with col_eval:
-        st.subheader("📊 Evaluasi Klaster")
+        st.subheader("📊 Evaluasi Kualitas Klaster")
         st.metric(
             label=sc_label,
             value=f"{ev_row['silhouette_score']:.4f}",
             delta=sc_delta,
             delta_color="off",
             delta_arrow="off",
-            help="Silhouette Coefficient: rentang -1 s.d. +1 (skor lebih tinggi menunjukkan klaster lebih kompak dan terpisah)",
+            help="Silhouette Coefficient: rentang -1 s.d. +1. Mengukur seberapa terpisah suatu kelompok dari kelompok lain berdasarkan jarak geometris data saluran (nilai lebih tinggi menunjukkan struktur kelompok lebih baik).",
         )
         st.metric(
             label=dbi_label,
@@ -620,28 +702,50 @@ def main() -> None:
             delta=dbi_delta,
             delta_color="off",
             delta_arrow="off",
-            help="Davies-Bouldin Index: non-negatif (skor lebih rendah menunjukkan struktur klaster lebih optimal)",
+            help="Davies-Bouldin Index: non-negatif. Mengukur rasio sebaran internal kelompok terhadap pemisahan antar-kelompok (nilai lebih kecil mendekati 0 menunjukkan struktur kelompok lebih optimal).",
         )
+
+        st.caption(
+            "💡 *Catatan: Metrik di atas mengevaluasi kualitas pemisahan geometris titik saluran pada ruang koordinat EPSG:32749, bukan kelayakan fungsi hidraulis.*"
+        )
+
         if not is_all:
             db_row = df_dbscan_sum[df_dbscan_sum["nama_rayon"] == selected_rayon].iloc[0]
-            st.caption(
-                f"**DBSCAN ε:** `{db_row['eps_digunakan_m']:.2f} m`\n\n"
-                f"**Noise:** `{int(db_row['jumlah_noise'])} titik` ({db_row['persen_noise']:.2f}%)\n\n"
-                f"**Non-Noise:** `{int(db_row['jumlah_non_noise']):,} titik`"
+            st.markdown(
+                f"""
+                <div style="font-size:12px; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:6px; padding:8px 10px; margin-top:8px;">
+                  <b>Parameter & Data {selected_rayon}:</b><br>
+                  • Ambang Jarak DBSCAN (ε): <code>{db_row['eps_digunakan_m']:.2f} m</code><br>
+                  • Titik di Luar Kelompok (Noise): <code>{int(db_row['jumlah_noise'])} titik</code> ({db_row['persen_noise']:.2f}%)<br>
+                  • Titik dalam Area Padat: <code>{int(db_row['jumlah_non_noise']):,} titik</code><br>
+                  • Jumlah Subkelompok (K): <code>{int(ev_row['k_terpilih'])} Centroid</code>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
         else:
             tot_db = df_dbscan_sum[df_dbscan_sum["id_rayon"] == "TOTAL"].iloc[0]
-            st.caption(
-                f"**Total Non-Noise:** `{int(tot_db['jumlah_non_noise']):,} titik`\n\n"
-                f"**Total Noise:** `{int(tot_db['jumlah_noise'])} titik` ({tot_db['persen_noise']:.2f}%)\n\n"
-                f"**Total Centroid:** `31 Titik Kandidat`"
+            st.markdown(
+                f"""
+                <div style="font-size:12px; color:#475569; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:6px; padding:8px 10px; margin-top:8px;">
+                  <b>Rekapitulasi 7 Rayon Pematusan:</b><br>
+                  • Total Titik Area Padat: <code>{int(tot_db['jumlah_non_noise']):,} titik</code><br>
+                  • Total Titik di Luar Kelompok: <code>{int(tot_db['jumlah_noise'])} titik</code> ({tot_db['persen_noise']:.2f}%)<br>
+                  • Total Titik Tengah (Centroid): <code>31 Titik Spasial</code><br>
+                  • Acuan Utama Rumah Pompa: <code>71 Stasiun Aktif</code>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
 
     with col_table:
         cen_filtered = gdf_centroid if is_all else gdf_centroid[gdf_centroid["nama_rayon"] == selected_rayon]
         cen_filtered = cen_filtered.sort_values("peringkat_jarak_terjauh").reset_index(drop=True)
 
-        st.subheader(f"📋 Tabel Kandidat Lokasi Rumah Pompa (Centroid K-Means) — {selected_rayon}")
+        st.subheader(f"📋 Tabel Titik Tengah Kelompok Saluran (Centroid Referensi Spasial) — {selected_rayon}")
+        st.caption(
+            "Tabel berikut merangkum titik tengah geometris dari klaster saluran beserta jarak lurus Euclidean ke rumah pompa aktif terdekat."
+        )
 
         cols_display = [
             "peringkat_jarak_terjauh", "centroid_id", "nama_rayon", "jumlah_titik",
@@ -655,9 +759,14 @@ def main() -> None:
             "latitude": "Lat (WGS84)",
             "longitude": "Lng (WGS84)",
             "nama_pompa_aktif_terdekat": "Pompa Aktif Terdekat",
-            "jarak_pompa_aktif_terdekat_m": "Jarak Euclidean (m)",
+            "jarak_pompa_aktif_terdekat_m": "Jarak Lurus Euclidean (m)",
         })
         st.dataframe(df_disp, width="stretch", hide_index=True)
+
+        st.caption(
+            "📏 *Catatan Jarak: Nilai di atas merupakan jarak lurus geometris (Euclidean straight-line) pada proyeksi UTM Zona 49S (EPSG:32749). "
+            "Nilai ini tidak menunjukkan cakupan layanan, kapasitas pompa, konektivitas jaringan drainase, atau efektivitas pengendalian banjir.*"
+        )
 
         # Tombol Unduh CSV & GeoJSON (mengikuti filter rayon aktif)
         slug = "semua_7_rayon" if is_all else selected_rayon.lower().replace(" ", "_")
@@ -668,16 +777,18 @@ def main() -> None:
         col_dl1.download_button(
             label="📥 Unduh CSV",
             data=csv_bytes,
-            file_name=f"centroid_kandidat_{slug}.csv",
+            file_name=f"titik_tengah_centroid_{slug}.csv",
             mime="text/csv",
             width="stretch",
+            help="Mengunduh data tabel titik tengah centroid dalam format CSV tabular.",
         )
         col_dl2.download_button(
             label="📥 Unduh GeoJSON",
             data=geojson_bytes,
-            file_name=f"centroid_kandidat_{slug}.geojson",
+            file_name=f"titik_tengah_centroid_{slug}.geojson",
             mime="application/geo+json",
             width="stretch",
+            help="Mengunduh fitur titik tengah centroid lengkap dengan geometri spasial dan atribut untuk software GIS (mis. QGIS).",
         )
 
     # --- DOKUMENTASI & ANALISIS PENDUKUNG LANJUTAN (EXPANDER RAPI DI BAWAH) ---
@@ -690,7 +801,7 @@ def main() -> None:
         ])
 
         with subtab1:
-            st.markdown("##### Rekapitulasi Parameter DBSCAN, K-Means++, dan Evaluasi (7 Rayon)")
+            st.markdown("##### Rekapitulasi Parameter Analisis DBSCAN, K-Means++, dan Evaluasi Klaster (7 Rayon)")
             merged_sum = (
                 df_dbscan_sum[df_dbscan_sum["id_rayon"] != "TOTAL"][[
                     "id_rayon", "nama_rayon", "jumlah_titik", "eps_digunakan_m",
@@ -719,31 +830,31 @@ def main() -> None:
                 "id_rayon": "ID Rayon",
                 "nama_rayon": "Rayon",
                 "jumlah_titik": "Titik Bersih",
-                "eps_digunakan_m": "ε DBSCAN (m)",
+                "eps_digunakan_m": "Ambang Jarak ε (m)",
                 "jumlah_klaster_dbscan": "Klaster DBSCAN",
-                "jumlah_core": "Core",
-                "jumlah_border": "Border",
-                "jumlah_noise": "Noise",
+                "jumlah_core": "Titik Padat (Core)",
+                "jumlah_border": "Titik Tepi (Border)",
+                "jumlah_noise": "Titik Luar (Noise)",
                 "persen_noise": "% Noise",
                 "k_digunakan": "K Terpilih",
                 "wcss_terpilih_1e9_m2": "WCSS (10⁹ m²)",
                 "silhouette_score": "Silhouette Score",
                 "kategori_silhouette": "Kategori SC",
-                "davies_bouldin_index": "DBI",
+                "davies_bouldin_index": "Davies-Bouldin Index",
                 "jumlah_pompa_aktif_di_rayon": "Pompa Aktif di Rayon",
-                "jarak_min_m": "Jarak Min (m)",
-                "jarak_rerata_m": "Rerata Jarak (m)",
-                "jarak_max_m": "Jarak Maks (m)",
+                "jarak_min_m": "Jarak Lurus Min (m)",
+                "jarak_rerata_m": "Rerata Jarak Lurus (m)",
+                "jarak_max_m": "Jarak Lurus Maks (m)",
             })
             st.dataframe(merged_sum_disp, width="stretch", hide_index=True)
 
-            st.markdown(f"##### Detail Silhouette per Subcluster — {selected_rayon}")
+            st.markdown(f"##### Rincian Silhouette Score per Subkelompok Saluran — {selected_rayon}")
             sub_eval_view = df_eval_sub if is_all else df_eval_sub[df_eval_sub["nama_rayon"] == selected_rayon]
             sub_eval_disp = sub_eval_view.rename(columns={
                 "centroid_id": "ID Centroid",
                 "id_rayon": "ID Rayon",
                 "nama_rayon": "Rayon",
-                "kmeans_cluster": "Subcluster",
+                "kmeans_cluster": "Subkelompok",
                 "jumlah_titik": "Titik Anggota",
                 "sil_mean": "Rerata Silhouette",
                 "sil_median": "Median Silhouette",
@@ -757,8 +868,8 @@ def main() -> None:
         with subtab2:
             st.markdown("##### Analisis Sekunder Terpisah: Konteks 12 Lokasi Rumah Pompa Pengembangan Baru")
             st.caption(
-                "Layer 12 lokasi `Pengembangan Baru` **tidak dicampur** ke perhitungan jarak utama 71 rumah pompa aktif. "
-                "Tabel berikut sekadar memberi konteks spasial mengenai jarak centroid ke lokasi pengembangan terdekat."
+                "Sebanyak 12 lokasi rumah pompa berstatus `Pengembangan Baru` **tidak dicampur** ke dalam perhitungan jarak acuan utama ke 71 rumah pompa aktif. "
+                "Tabel berikut disajikan untuk memberikan wawasan tambahan mengenai relasi spasial titik tengah kelompok saluran terhadap rencana pengembangan dinas."
             )
             dev_view = df_dev_ctx if is_all else df_dev_ctx[df_dev_ctx["nama_rayon"] == selected_rayon]
             dev_sorted = dev_view.sort_values("selisih_jarak_aktif_minus_kembang_m", ascending=False).reset_index(drop=True)
@@ -791,14 +902,17 @@ def main() -> None:
                     with st.expander(title, expanded=False):
                         st.image(str(path), width="stretch")
 
-    # --- DISCLAIMER AKADEMIS ---
+    # --- SECTION 5: PERINGATAN & BATASAN INTERPRETASI PENELITIAN (DISCLAIMER) ---
     st.markdown("---")
     st.warning(
-        "**Batasan Interpretasi Penelitian:** Titik centroid yang ditampilkan merupakan **kandidat awal berbasis pola spasial** "
-        "titik inventarisasi saluran drainase (DBSCAN + K-Means++), dan jarak ke rumah pompa aktif merupakan **jarak lurus Euclidean "
-        "(*straight-line distance*)** dalam satuan meter pada proyeksi UTM Zona 49S (`EPSG:32749`). Hasil ini **bukan** keputusan final "
-        "pembangunan rumah pompa, bukan jarak sepanjang jaringan saluran, serta bukan kajian kapasitas hidraulis, elevasi lahan, atau "
-        "kelayakan konstruksi — sehingga tetap memerlukan verifikasi teknis lebih lanjut oleh instansi terkait."
+        "**Batasan Interpretasi Penelitian:**\n\n"
+        "WebGIS ini menampilkan hasil analisis clustering terhadap titik inventarisasi saluran drainase. "
+        "Titik tengah kelompok (centroid) merupakan **ringkasan posisi geografis data sebagai referensi spasial**, "
+        "**BUKAN rekomendasi final lokasi pembangunan rumah pompa** dan belum melalui validasi teknis. "
+        "Analisis ini belum mempertimbangkan kondisi hidrologi, kapasitas saluran dan pompa, elevasi lahan, ketersediaan lahan, "
+        "jaringan aliran drainase, maupun validasi fisik di lapangan.\n\n"
+        "Jarak yang ditampilkan merupakan **jarak lurus geometris (Euclidean straight-line)** ke rumah pompa aktif terdekat "
+        "pada proyeksi UTM Zona 49S (`EPSG:32749`), **bukan jarak penelusuran jaringan fisik drainase atau ukuran cakupan layanan pompa**."
     )
 
 
